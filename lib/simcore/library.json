@@ -1,0 +1,1 @@
+{ "name": "simcore", "version": "0.1.0", "description": "Instrument simulation, independent of the ESP32", "license": "MIT" }

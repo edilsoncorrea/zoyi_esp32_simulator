@@ -26,6 +26,11 @@ Radio radio(); // the one to start: the build's choice, or SIM:RADio since this 
 // Runs one line. SIM:RADio WIFI|BLE is handled here: it is kept, and the board restarts with it.
 bool execute(const char *line, sim::Sink &sink);
 
+// Passes to the next signal of the simulator, at the next command or connection. The link
+// stays: zoyi_gui sometimes hung when the board closed it.
+void nextSignal();
+void restoreGenerator(); // the choice kept from the last time; call it before any session
+
 bool claim(const char *who); // false: another client has it
 void release();
 

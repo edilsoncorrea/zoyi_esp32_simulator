@@ -15,6 +15,16 @@ public:
     void openSession();                             // a client connected: its waveform settings start over
     bool execute(const char *line, Sink &sink);     // one command line; false when the link is gone
 
+    // A bench generator on the input in place of the instrument's own. SYST:CAP? then answers
+    // GEN=AWG, so clients offer its shapes and levels in volts. Call it between sessions.
+    void external(bool on);
+    bool external() const { return external_; }
+
+    // One button, all the signals: own square, then an external sine, triangle, ramp and trapezoid.
+    // Frequency and levels stay from one external shape to the next.
+    void nextSignal();
+    const char *signalName() const;
+
 private:
     struct Command { const char *header, *argument; bool query; };
     enum class PointMode { Stride, Peak, Mean };
@@ -91,6 +101,11 @@ private:
     double frequency_ = 1000, duty_ = 50, levelLow_ = 0, levelHigh_ = 4095;
 
     struct { uint32_t delayMs = 0, silent = 0, truncate = 0, commands = 0; bool drop = false; } fault_;
+
+    bool external_ = false;
+    double volts_ = 2, voltsOffset_ = 0, symmetry_ = 50, rise_ = 25, high_ = 25, fall_ = 25;
+    const char *generatorKind() const { return external_ ? "AWG" : profile_.generator; }
+    double generatorMaxHz() const;
 
     void reset();
 };

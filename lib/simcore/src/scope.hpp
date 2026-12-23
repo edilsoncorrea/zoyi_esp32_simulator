@@ -37,7 +37,7 @@ struct Capture {
     struct Input {
         bool on = false;
         Shape shape = Shape::Dc;
-        uint32_t duty = 0;
+        Form form;
         uint64_t phase = 0, step = 0; // 2^64 = one period
         int64_t gain = 0, zero = 0, noise = 0; // codes x 256
         double voltsPerCode = 1, zeroCode = 0;
@@ -56,6 +56,9 @@ struct Capture {
         case Shape::Triangle: return run<Shape::Triangle>(channel, first, count, visit);
         case Shape::Ramp: return run<Shape::Ramp>(channel, first, count, visit);
         case Shape::Uart: return run<Shape::Uart>(channel, first, count, visit);
+        case Shape::HalfSine: return run<Shape::HalfSine>(channel, first, count, visit);
+        case Shape::PositiveSine: return run<Shape::PositiveSine>(channel, first, count, visit);
+        case Shape::Trapezoid: return run<Shape::Trapezoid>(channel, first, count, visit);
         }
     }
 
@@ -64,10 +67,11 @@ private:
         const Input &i = in[channel];
         const uint64_t step = i.step;
         const int64_t gain = i.gain, zero = i.zero, noise = i.noise;
-        const uint32_t duty = i.duty, noiseSeed = seed + channel * 7919u, end = first + count;
+        const Form form = i.form;
+        const uint32_t noiseSeed = seed + channel * 7919u, end = first + count;
         uint64_t phase = i.phase + step * first;
         for (uint32_t n = first; n != end; ++n, phase += step) {
-            int64_t v = zero + ((gain * shapeOf<S>(uint32_t(phase >> 32), duty)) >> 15);
+            int64_t v = zero + ((gain * shapeOf<S>(uint32_t(phase >> 32), form)) >> 15);
             if (noise) v += (noise * (int32_t(noiseAt(noiseSeed, n) >> 16) - 32768)) >> 15;
             v >>= 8;
             visit(uint8_t(v < 0 ? 0 : v > 255 ? 255 : v));

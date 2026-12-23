@@ -14,17 +14,15 @@ uint64_t turns(double periods) {
     return v >= kTurn64 ? 0 : uint64_t(v);
 }
 
-uint32_t dutyPhase(double percent) { return uint32_t(std::min(4294967295.0, percent / 100.0 * 4294967296.0)); }
-
 // Phase at which the shape crosses `level` (-1..1) in the wanted direction.
 bool crossing(const Signal &s, double level, bool rising, uint32_t &found) {
     if (s.shape == Shape::Dc || s.hertz <= 0) return false;
     const double scaled = level * 32767.0;
     if (scaled < -32767.0 || scaled > 32767.0) return false;
     const int32_t limit = int32_t(std::lround(scaled));
-    const uint32_t duty = dutyPhase(s.duty);
+    const Form form(s);
     const auto above = [&](uint32_t phase) {
-        const int32_t v = shapeAt(s.shape, phase, duty);
+        const int32_t v = shapeAt(s.shape, phase, form);
         return rising ? v >= limit : v > limit;
     };
     constexpr unsigned kSteps = 4096;
@@ -88,7 +86,7 @@ Capture acquire(const Profile &p, const ScopeSettings &s, const Signal (&signals
         in.voltsPerCode = ch.scale / kCodesPerDivision;
         in.zeroCode = std::round(ch.offset20 / 20.0 * kCodesPerDivision);
         in.shape = sig.shape;
-        in.duty = dutyPhase(sig.duty);
+        in.form = Form(sig);
         in.hertz = sig.shape == Shape::Dc ? 0 : sig.hertz;
         in.step = turns(sig.hertz * c.interval);
         // The trigger input starts from the exact crossing, so it never jitters.

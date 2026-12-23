@@ -56,6 +56,18 @@ deles funciona. A partida é com Wi-Fi; para mudar:
 - na compilação: `#define SIM_RADIO Bluetooth` em `include/secrets.h`;
 - com a placa ligada: `SIM:RADIO BLE` ou `SIM:RADIO WIFI`. Ela reinicia e guarda a escolha até a próxima gravação.
 
+### Gerador externo
+
+O gerador do ZT702S só faz onda quadrada, e o simulador respeita isso. Para testar outras formas, há um gerador externo
+simulado, ligado à entrada CH1. Cada toque no botão **BOOT** (GPIO9 para GND), com a placa funcionando, passa ao próximo
+sinal, sem derrubar a conexão:
+
+quadrada do aparelho → senoide → triângulo → rampa → trapézio → quadrada do aparelho
+
+Com o gerador externo ligado (também por `SIM:GEN EXT`), o simulador informa `GEN=AWG`, e o `zoyi_gui` mostra forma,
+amplitude e offset em volts na tela do gerador. Ele só lê isso ao conectar: use *Disconnect* e *Connect* uma vez.
+`SIM:GEN INT` desliga. A placa lembra se o gerador externo estava ligado e recomeça pela senoide.
+
 Há **uma sessão por vez**: a segunda é recusada (HTTP 409 no WebSocket). Páginas da web são
 recusadas (403). O nome `openosc.local` ainda não é anunciado.
 
@@ -76,7 +88,7 @@ recusadas (403). O nome `openosc.local` ainda não é anunciado.
 **Ainda não:** FFT, Bode, decodificador do aparelho, calibração, menus e captura da tela. `SYST:CAP?` não os anuncia.
 Os outros tipos de trigger são aceitos, mas funcionam como borda.
 
-**Aproximado:** taxa de amostragem, faixas do multímetro, código de saúde da leitura, formas HALF e POS (saem como seno) e
+**Aproximado:** taxa de amostragem, faixas do multímetro, código de saúde da leitura e
 a velocidade do aparelho. Não use o simulador para avaliar precisão nem desempenho.
 
 ## Comandos só do simulador
@@ -85,7 +97,8 @@ a velocidade do aparelho. Não use o simulador para avaliar precisão nem desemp
 | --- | --- |
 | `SIM:INFO?` | Identifica o simulador |
 | `SIM:RADIO WIFI`, `SIM:RADIO BLE` | Troca o rádio e reinicia a placa |
-| `SIM:CHAN<n>:SHAP` | `GEN`, `SIN`, `SQU`, `TRI`, `RAMP`, `UART` ou `DC` |
+| `SIM:GEN EXT`, `SIM:GEN INT` | Liga ou desliga o gerador externo |
+| `SIM:CHAN<n>:SHAP` | `GEN`, `SIN`, `SQU`, `TRI`, `RAMP`, `HALF`, `POS`, `TRAP`, `UART`, `CRSF`, `SBUS`, `DSH` (DShot), `MAVL` (MAVLink) ou `DC` |
 | `SIM:CHAN<n>:FREQ`, `AMPL`, `OFFS`, `DUTY`, `NOIS`, `BAUD` | Ajustam o sinal (amplitude e ruído em volts de pico) |
 | `SIM:DMM:VAL <v>`, `SIM:DMM:OVER ON` | Fixam a leitura ou forçam `OL` |
 | `SIM:FAUL:DEL <ms>` | Atrasa cada resposta |
@@ -94,7 +107,9 @@ a velocidade do aparelho. Não use o simulador para avaliar precisão nem desemp
 | `SIM:FAUL:DROP <n>` | Derruba a conexão depois de `n` comandos |
 | `SIM:FAUL:CLE` | Cancela as falhas |
 
-O sinal `UART` transmite `ZOYI SIM\r\n` em 8N1, a 9600 bit/s se nada for mudado.
+O sinal `UART` transmite `ZOYI SIM\r\n` em 8N1, a 9600 bit/s se nada for mudado. `CRSF` (420 kbit/s) e `SBUS` (100 kbit/s, invertido)
+levam 16 canais, os quatro primeiros em 1000, 1500, 2000 e 1250 µs. `DSH` manda o acelerador 1046 a 300 kbit/s, e `MAVL` um
+HEARTBEAT a 57600 bit/s. `SIM:CHAN<n>:BAUD` muda a taxa de todos eles.
 
 ## Organização
 

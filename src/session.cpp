@@ -31,6 +31,39 @@ namespace session {
 
 Clock clock;
 static std::atomic_flag busy = ATOMIC_FLAG_INIT;
+static std::atomic<unsigned> presses{0};
+static bool keptExternal = false;
+
+void nextSignal() { ++presses; }
+
+void restoreGenerator() {
+    nvs_handle_t store;
+    uint8_t kept = 0;
+    if (nvs_open("simulator", NVS_READONLY, &store) == ESP_OK) {
+        nvs_get_u8(store, "external", &kept);
+        nvs_close(store);
+    }
+    keptExternal = kept != 0;
+    if (keptExternal) simulator().external(true);
+}
+
+static void applyPresses() {
+    for (unsigned n = presses.exchange(0); n; --n) {
+        simulator().nextSignal();
+        ESP_LOGI("session", "signal: %s", simulator().signalName());
+    }
+}
+
+static void keepGenerator() {
+    const bool external = simulator().external();
+    if (external == keptExternal) return;
+    keptExternal = external;
+    nvs_handle_t store;
+    if (nvs_open("simulator", NVS_READWRITE, &store) != ESP_OK) return;
+    if (nvs_set_u8(store, "external", external) != ESP_OK || nvs_commit(store) != ESP_OK)
+        ESP_LOGW("session", "the generator choice was not kept");
+    nvs_close(store);
+}
 
 uint64_t Clock::ms() { return uint64_t(esp_timer_get_time() / 1000); }
 
@@ -68,12 +101,18 @@ Radio radio() {
 }
 
 bool execute(const char *line, sim::Sink &sink) {
+    applyPresses();
+    keepGenerator();
     std::string text(line);
     while (!text.empty() && (text.back() == '\r' || text.back() == ' ')) text.pop_back();
     const size_t space = text.find(' ');
     const std::string header = text.substr(0, space), value = space == std::string::npos ? "" : text.substr(space + 1);
     const bool query = !header.empty() && header.back() == '?';
-    if (!sim::headerIs(header.substr(0, header.size() - query).c_str(), "SIM:RADio")) return simulator().execute(line, sink);
+    if (!sim::headerIs(header.substr(0, header.size() - query).c_str(), "SIM:RADio")) {
+        const bool open = simulator().execute(line, sink);
+        keepGenerator(); // SIM:GENerator
+        return open;
+    }
     const auto say = [&](const char *t) { return sink.write(t, std::strlen(t)); };
     if (query) return say(radio() == Radio::Wifi ? "WIFI\n" : "BLE\n");
     const bool ble = sim::headerIs(value.c_str(), "BLE");
@@ -95,6 +134,8 @@ bool claim(const char *who) {
         return false;
     }
     ESP_LOGI("session", "%s connected", who);
+    applyPresses();
+    keepGenerator();
     simulator().openSession();
     return true;
 }

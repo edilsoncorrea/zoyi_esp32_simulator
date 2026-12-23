@@ -363,7 +363,59 @@ static void framing() {
     CHECK(webSocketHeader(2, 70000, h) == 10 && h[7] == 1);
 }
 
+static void externalGenerator() {
+    Client c(kZt702s);
+    CHECK(c.ask("SIM:GEN?") == "INT");
+    c.ask("SOUR:VOLT 1"); CHECK(c.error() == -241);
+    c.ask("SIM:GEN EXT");
+    CHECK(c.ask("SYST:CAP?").find(",GEN=AWG,") != std::string::npos);
+    CHECK(c.ask("SYST:CAP?").find("MODEL=ZT702S,") == 0 && c.ask("OUTP?") == "1" && c.ask("SOUR:FUNC?") == "SIN");
+    CHECK(c.ask("SOUR:LEV:LOW?") == "NAN" && c.error() == -241);
+    c.ask("SIM:CHAN1:NOIS 0"); c.ask("SOUR:FREQ 2000");
+    const auto meas = [&](unsigned item) {
+        c.ask("WAV:SNAP");
+        const auto all = split(c.ask("WAV:MEAS? REC"), ',');
+        return item < all.size() ? std::atof(all[item].c_str()) : -1e9;
+    };
+    enum { FREQ = 0, VPP = 1, VRMS = 2, VAV = 4, VMIN = 5, VMAX = 6 };
+    const double root = std::sqrt(2.0);
+    NEAR(meas(VPP), 4, 0.1); NEAR(meas(VRMS), 2 / root, 0.05); NEAR(meas(FREQ), 2000, 20);
+    c.ask("SOUR:VOLT 1"); c.ask("SOUR:VOLT:OFFS 1.5");
+    NEAR(meas(VMAX), 2.5, 0.1); NEAR(meas(VMIN), 0.5, 0.1);
+    c.ask("SOUR:VOLT 2"); CHECK(c.error() == -222); // 3.5 V in all
+    c.ask("SOUR:VOLT:OFFS 0"); c.ask("SOUR:VOLT 2");
+    c.ask("SOUR:FUNC RAMP"); CHECK(c.ask("SOUR:FUNC?") == "RAMP");
+    for (const char *s : {"0", "20", "50", "100"}) {
+        c.ask(std::string("SOUR:FUNC:RAMP:SYMM ") + s);
+        NEAR(meas(VPP), 4, 0.1); NEAR(meas(VRMS), 2 / std::sqrt(3.0), 0.05); NEAR(meas(VAV), 0, 0.06);
+    }
+    c.ask("SOUR:FUNC TRAP"); c.ask("SOUR:TRAP:RISE 10"); c.ask("SOUR:TRAP:FALL 10"); c.ask("SOUR:TRAP:HIGH 60");
+    NEAR(meas(VPP), 4, 0.1); NEAR(meas(VAV), 2 * 0.4, 0.06);
+    c.ask("SOUR:TRAP:HIGH 81"); CHECK(c.error() == -222);
+    c.ask("SOUR:FUNC TRI"); CHECK(c.error() == -241);
+    c.ask("OUTP 0"); NEAR(meas(VPP), 0, 0.1);
+    c.ask("*RST"); CHECK(c.ask("SIM:GEN?") == "EXT" && c.ask("OUTP?") == "1");
+    c.ask("SIM:GEN INT"); c.ask("SIM:CHAN1:NOIS 0");
+    CHECK(c.ask("SYST:CAP?").find(",GEN=PIN,") != std::string::npos);
+    NEAR(meas(VMAX), 3, 0.1); NEAR(meas(VMIN), 0, 0.1);
+    c.ask("SIM:CHAN1:SHAP HALF"); c.ask("SIM:CHAN1:AMPL 1"); c.ask("SIM:CHAN1:OFFS 1");
+    NEAR(meas(VAV), 2 / 3.14159, 0.06); NEAR(meas(VPP), 2, 0.1);
+    c.ask("SIM:CHAN1:SHAP POS"); NEAR(meas(VAV), 4 / 3.14159, 0.06); NEAR(meas(VPP), 2, 0.1);
+    CHECK(c.error() == 0);
+    for (const char *name : {"sine", "triangle", "ramp", "trapezoid", "own square", "sine"}) {
+        c.sim.nextSignal();
+        CHECK(std::string(c.sim.signalName()) == name);
+        c.ask("SOUR:FREQ 2000");
+        const bool own = std::string(name) == "own square"; // output off: the fixed 1 kHz reference
+        NEAR(meas(VPP), own ? 3 : 4, 0.15); NEAR(meas(FREQ), own ? 1000 : 2000, 20);
+    }
+    Client b(kZt703s);
+    b.ask("SOUR:FUNC TRAP"); CHECK(b.error() == -241);
+    b.ask("SOUR:FUNC POS"); CHECK(b.ask("SOUR:FUNC?") == "POS" && b.error() == 0);
+}
+
 int main() {
+    externalGenerator();
     text(); identity(); settings(); frames(); lease(); runAndHold(); measuring(); serialText(); multimeter(); faults(); framing();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;

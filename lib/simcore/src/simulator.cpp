@@ -62,9 +62,14 @@ void Simulator::reset() {
     triggerReject_ = "0";
     held_ = armed_ = leased_ = false;
     mode_ = "SCOP";
-    shape_ = "SQU";
+    shape_ = external_ ? "SIN" : "SQU";
+    volts_ = 2;
+    voltsOffset_ = 0;
+    symmetry_ = 50;
+    rise_ = high_ = fall_ = 25;
     scopeProfile_ = true;
-    parallel_ = remote_ = output_ = restore_ = false;
+    parallel_ = remote_ = restore_ = false;
+    output_ = external_;
     frequency_ = 1000;
     duty_ = 50;
     levelProfile_ = "DED";
@@ -204,7 +209,7 @@ bool Simulator::system(const Command &c) {
     } else if (is("SYSTem:CAPabilities")) {
         // Only what is really simulated is listed, so a client never offers the rest.
         reply(std::string("MODEL=") + profile_.model + ",FW=" + version_ + ",CHAN=" + std::to_string(profile_.channels)
-              + ",REC=" + std::to_string(profile_.maxRecord) + ",GEN=" + profile_.generator + ",DMM="
+              + ",REC=" + std::to_string(profile_.maxRecord) + ",GEN=" + generatorKind() + ",DMM="
               + std::to_string(profile_.dmmCounts) + ",INTL=NONE,PAR=1,DATA=WAVE;ENV;VIEW;MEAS;PROF,CAL=");
     } else if (is("SYSTem:PROFile")) reply(scopeProfile_ ? "DS1052" : "XDM1041");
     else if (is("SYSTem:MODE")) {
@@ -235,7 +240,12 @@ bool Simulator::simulation(const Command &c) {
     double v = 0;
     const auto is = [&](const char *p) { return headerIs(c.header, p, &n); };
     if (is("SIM:INFO")) reply(std::string("ZOYI ESP32 simulator,") + profile_.model + ',' + version_);
-    else if (is("SIM:FAULt:DELay")) { if (numeric(c, v, 0, 60000)) fault_.delayMs = uint32_t(v); }
+    else if (is("SIM:GENerator")) {
+        if (c.query) reply(external_ ? "EXT" : "INT");
+        else if (headerIs(c.argument, "EXTernal")) external(true);
+        else if (headerIs(c.argument, "INTernal")) external(false);
+        else error(-224, false);
+    } else if (is("SIM:FAULt:DELay")) { if (numeric(c, v, 0, 60000)) fault_.delayMs = uint32_t(v); }
     else if (is("SIM:FAULt:SILent")) { if (numeric(c, v, 0, 1000)) fault_.silent = uint32_t(v); }
     else if (is("SIM:FAULt:TRUNcate")) { if (numeric(c, v, 0, 1000)) fault_.truncate = uint32_t(v); }
     else if (is("SIM:FAULt:DROP")) {
@@ -249,12 +259,14 @@ bool Simulator::simulation(const Command &c) {
         if (n < 1 || n > profile_.channels) { error(-224, c.query); return true; }
         Signal &s = signals_[n - 1];
         bool &linked = linked_[n - 1];
-        static const struct { const char *name; Shape shape; } shapes[] = {
+        static const struct { const char *name; Shape shape; Pattern pattern; } shapes[] = {
             {"DC", Shape::Dc}, {"SINe", Shape::Sine}, {"SQUare", Shape::Square}, {"TRIangle", Shape::Triangle},
-            {"RAMP", Shape::Ramp}, {"UART", Shape::Uart}};
+            {"RAMP", Shape::Ramp}, {"UART", Shape::Uart}, {"CRSF", Shape::Uart, Pattern::Crsf},
+            {"SBUS", Shape::Uart, Pattern::Sbus}, {"DSHot", Shape::Uart, Pattern::Dshot}, {"MAVLink", Shape::Uart, Pattern::Mavlink}, {"HALF", Shape::HalfSine}, {"POSitive", Shape::PositiveSine},
+            {"TRAPezoid", Shape::Trapezoid}};
         if (is("SIM:CHANnel#:SHAPe")) {
             if (c.query) {
-                for (const auto &x : shapes) if (x.shape == s.shape) reply(linked ? "GEN" : x.name);
+                for (const auto &x : shapes) if (x.shape == s.shape && (s.shape != Shape::Uart || x.pattern == s.pattern)) reply(linked ? "GEN" : x.name);
                 return true;
             }
             if (headerIs(c.argument, "GENerator")) linked = true;
@@ -264,7 +276,8 @@ bool Simulator::simulation(const Command &c) {
                 if (x == std::end(shapes)) { error(-224, false); return true; }
                 linked = false;
                 s.shape = x->shape;
-                if (s.shape == Shape::Uart) s.hertz = uartHertz(9600);
+                s.pattern = x->pattern;
+                if (s.shape == Shape::Uart) s.hertz = patternHertz(s.pattern, defaultBaud(s.pattern));
             }
         } else {
             double low = -400, high = 400, *field = &s.offset;
@@ -273,9 +286,9 @@ bool Simulator::simulation(const Command &c) {
             else if (is("SIM:CHANnel#:DUTY")) { field = &s.duty; low = 1; high = 99; }
             else if (is("SIM:CHANnel#:NOISe")) { field = &s.noise; low = 0; }
             else if (is("SIM:CHANnel#:BAUD")) { field = nullptr; low = 50; high = 10e6; }
-            if (c.query) { number(field ? *field : s.hertz * kUartBits); return true; }
+            if (c.query) { number(field ? *field : patternBaud(s.pattern, s.hertz)); return true; }
             if (!numeric(c, v, low, high)) return true;
-            if (field) *field = v; else s.hertz = uartHertz(v);
+            if (field) *field = v; else s.hertz = patternHertz(s.pattern, v);
         }
         refreshSignals();
         restart();
@@ -292,13 +305,27 @@ void Simulator::refreshSignals() {
         const double noise = s.noise;
         s = Signal{};
         s.noise = noise;
+        if (external_) {
+            s.shape = !output_ ? Shape::Dc : shape_ == "SQU" ? Shape::Square
+                      : shape_ == "SIN" ? Shape::Sine : Shape::Trapezoid;
+            s.hertz = frequency_;
+            s.duty = duty_;
+            s.amplitude = output_ ? volts_ : 0;
+            s.offset = output_ ? voltsOffset_ : 0;
+            const bool ramp = shape_ == "RAMP";
+            s.rise = ramp ? symmetry_ : rise_;
+            s.high = ramp ? 0 : high_;
+            s.fall = ramp ? 100 - symmetry_ : fall_;
+            continue;
+        }
         // With the output off the meter's own 1 kHz probe reference is on the terminal.
         const std::string shape = output_ ? shape_ : "SQU";
         const double low = output_ && !profile_.pinVolts ? levelLow_ / 4095 * 3.3 : 0;
         const double high = output_ && !profile_.pinVolts ? levelHigh_ / 4095 * 3.3
                             : profile_.pinVolts ? profile_.pinVolts : 3.3;
         s.shape = shape == "SQU" ? Shape::Square : shape == "TRI" ? Shape::Triangle
-                  : shape == "RAMP" ? Shape::Ramp : Shape::Sine;
+                  : shape == "RAMP" ? Shape::Ramp : shape == "HALF" ? Shape::HalfSine
+                  : shape == "POS" ? Shape::PositiveSine : Shape::Sine;
         s.hertz = output_ ? frequency_ : 1000;
         s.duty = output_ ? duty_ : 50;
         s.amplitude = std::fabs(high - low) / 2;
@@ -739,35 +766,78 @@ bool Simulator::measurements(const Command &c) {
 
 // ---- Generator -------------------------------------------------------------
 
+void Simulator::external(bool on) {
+    external_ = on;
+    linked_[0] = true;
+    shape_ = on ? "SIN" : "SQU";
+    output_ = on;
+    frequency_ = 1000;
+    duty_ = 50;
+    refreshSignals();
+    restart();
+}
+
+void Simulator::nextSignal() {
+    if (!external_) { external(true); return; }
+    if (shape_ == "TRAP") { external(false); return; }
+    const bool ramp = shape_ == "RAMP";
+    if (ramp && symmetry_ > 99) shape_ = "TRAP";
+    else {
+        shape_ = "RAMP";
+        symmetry_ = ramp ? 100 : 50;
+    }
+    output_ = linked_[0] = true;
+    frequency_ = std::min(frequency_, generatorMaxHz());
+    refreshSignals();
+    restart();
+}
+
+const char *Simulator::signalName() const {
+    return !external_ ? "own square" : shape_ == "SIN" ? "sine" : shape_ == "SQU" ? "square"
+           : shape_ == "TRAP" ? "trapezoid" : symmetry_ == 50 ? "triangle" : "ramp";
+}
+
+double Simulator::generatorMaxHz() const {
+    if (!external_) return profile_.generatorMaxHz;
+    return shape_ == "SIN" ? 25e6 : shape_ == "RAMP" ? 1e6 : shape_ == "TRAP" ? 5e6 : 10e6;
+}
+
 bool Simulator::generator(const Command &c) {
     const auto is = [&](const char *p) { return headerIs(c.header, p); };
-    const bool pin = !std::strcmp(profile_.generator, "PIN");
+    const bool awg = external_, pin = !awg && !std::strcmp(profile_.generator, "PIN");
+    const bool codes = !awg && !pin; // levels are DAC codes
     double v = 0;
     if (is("SOURce:FUNCtion")) {
         if (c.query) { reply(shape_); return true; }
         static const char *const shapes[][2] = {{"SQUare", "SQU"}, {"SINusoid", "SIN"}, {"TRIangle", "TRI"},
-                                                {"RAMP", "RAMP"}, {"HALF", "HALF"}, {"POS", "POS"}};
+                                                {"RAMP", "RAMP"}, {"HALF", "HALF"}, {"POSitive", "POS"},
+                                                {"TRAPezoid", "TRAP"}};
         const char *found = nullptr;
         for (const auto &s : shapes) if (headerIs(c.argument, s[0])) found = s[1];
         if (!found) { error(-224, false); return true; }
-        if (pin && std::strcmp(found, "SQU")) { error(-241, false); return true; }
-        shape_ = found;
+        const std::string wanted = found;
+        const bool served = pin ? wanted == "SQU"
+                            : awg ? wanted == "SIN" || wanted == "SQU" || wanted == "RAMP" || wanted == "TRAP"
+                                  : wanted != "TRAP";
+        if (!served) { error(-241, false); return true; }
+        shape_ = wanted;
+        frequency_ = std::min(frequency_, generatorMaxHz());
     } else if (is("SOURce:FREQuency")) {
         if (c.query) { number(frequency_); return true; }
-        if (!numeric(c, v, pin ? 0.1 : 0.001, profile_.generatorMaxHz)) return true;
+        if (!numeric(c, v, pin ? 0.1 : 0.001, generatorMaxHz())) return true;
         frequency_ = v;
     } else if (is("SOURce:PULSe:DCYCle")) {
         if (c.query) { number(duty_); return true; }
         if (!numeric(c, v, 1, 99)) return true;
         duty_ = v;
     } else if (is("SOURce:LEVel:LOW") || is("SOURce:LEVel:HIGH")) {
-        if (pin) { error(-241, c.query); return true; }
+        if (!codes) { error(-241, c.query); return true; }
         double &level = is("SOURce:LEVel:LOW") ? levelLow_ : levelHigh_;
         if (c.query) { number(level); return true; }
         if (!numeric(c, v, 0, 4095)) return true;
         level = std::round(v);
     } else if (is("SOURce:LEVel:PROFile") || is("SOURce:SQUare:DRIVe")) { // kept, no effect on the signal
-        if (pin) { error(-241, c.query); return true; }
+        if (!codes) { error(-241, c.query); return true; }
         const bool profile = is("SOURce:LEVel:PROFile");
         std::string &kept = profile ? levelProfile_ : drive_;
         if (c.query) { reply(kept); return true; }
@@ -779,8 +849,27 @@ bool Simulator::generator(const Command &c) {
         if (found) kept = found; else error(-224, false);
         return true;
     } else if (is("SOURce:LEVel:PATH")) {
-        if (pin || !c.query) error(-241, c.query); else reply("DAC");
+        if (!codes || !c.query) error(-241, c.query); else reply("DAC");
         return true;
+    } else if (is("SOURce:VOLTage") || is("SOURce:VOLTage:OFFSet")) {
+        if (!awg) { error(-241, c.query); return true; }
+        const bool offset = is("SOURce:VOLTage:OFFSet");
+        double &kept = offset ? voltsOffset_ : volts_;
+        if (c.query) { number(kept); return true; }
+        const double left = 2.5 - std::fabs(offset ? volts_ : voltsOffset_); // both together: 2.5 V at most
+        if (!numeric(c, v, offset ? -left : 0, left)) return true;
+        kept = v;
+    } else if (is("SOURce:FUNCtion:RAMP:SYMMetry")) {
+        if (!awg) { error(-241, c.query); return true; }
+        if (c.query) { number(symmetry_); return true; }
+        if (!numeric(c, v, 0, 100)) return true;
+        symmetry_ = v;
+    } else if (is("SOURce:TRAPezoid:RISE") || is("SOURce:TRAPezoid:HIGH") || is("SOURce:TRAPezoid:FALL")) {
+        if (!awg) { error(-241, c.query); return true; }
+        double &part = is("SOURce:TRAPezoid:RISE") ? rise_ : is("SOURce:TRAPezoid:HIGH") ? high_ : fall_;
+        if (c.query) { number(part); return true; }
+        if (!numeric(c, v, 0, 100 - (rise_ + high_ + fall_ - part))) return true;
+        part = v;
     } else if (is("OUTPut")) {
         if (c.query) { reply(output_ ? "1" : "0"); return true; }
         if (!boolean(c, output_)) return true;

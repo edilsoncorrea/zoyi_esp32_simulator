@@ -99,6 +99,14 @@ bool acceptWebSocket(int fd, const std::string &request) {
     return sendAll(fd, answer.data(), answer.size());
 }
 
+// In Station mode the radio sleeps between beacons, which adds about 100 ms to each
+// reply. It stays awake while a client is connected.
+void keepAwake(bool on) {
+    if (!joined) return;
+    const esp_err_t error = esp_wifi_set_ps(on ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+    if (error != ESP_OK) ESP_LOGW(kTag, "power save not changed: %s", esp_err_to_name(error));
+}
+
 void serve(int fd, bool webSocket) {
     SocketSink sink(fd, webSocket);
     sim::LineReader lines;
@@ -106,7 +114,7 @@ void serve(int fd, bool webSocket) {
     const timeval none{0, 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &none, sizeof none); // an idle client may stay
     session::clock.watch(stillConnected, &fd);
-    const auto run = [&](const char *line) { return session::simulator().execute(line, sink); };
+    const auto run = [&](const char *line) { return session::execute(line, sink); };
     uint8_t buffer[512];
     for (bool open = true; open;) {
         const int n = recv(fd, buffer, sizeof buffer, 0);
@@ -154,7 +162,9 @@ void clientTask(void *argument) {
     if (good && !session::claim(client.webSocket ? "WebSocket" : "TCP")) {
         if (client.webSocket) refuse(fd, "409 Conflict");
     } else if (good) {
+        keepAwake(true);
         if (!client.webSocket || acceptWebSocket(fd, request)) serve(fd, client.webSocket);
+        keepAwake(false);
         session::release();
     }
     shutdown(fd, SHUT_RDWR);

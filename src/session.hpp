@@ -20,6 +20,12 @@ private:
 extern Clock clock;
 sim::Simulator &simulator();
 
+enum class Radio : uint8_t { Wifi, Bluetooth };
+Radio radio(); // the one to start: the build's choice, or SIM:RADio since this firmware was written
+
+// Runs one line. SIM:RADio WIFI|BLE is handled here: it is kept, and the board restarts with it.
+bool execute(const char *line, sim::Sink &sink);
+
 bool claim(const char *who); // false: another client has it
 void release();
 

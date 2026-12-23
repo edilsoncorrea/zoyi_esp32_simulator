@@ -40,8 +40,8 @@ extern "C" void app_main() {
     std::snprintf(password, sizeof password, "sim-%08lu", static_cast<unsigned long>(secret(store, "wifi", 100000000)));
     bootloader_random_disable();
     nvs_close(store);
-    network::start(name, password);
-    bluetooth::start(name, pin);
+    if (session::radio() == session::Radio::Wifi) network::start(name, password);
+    else bluetooth::start(name, pin);
     ESP_LOGI("main", "free memory: %lu bytes, lowest so far %lu", static_cast<unsigned long>(esp_get_free_heap_size()),
              static_cast<unsigned long>(esp_get_minimum_free_heap_size()));
 }

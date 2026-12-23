@@ -49,13 +49,26 @@ struct Capture {
 
     // Visits samples [first, first + count) of one input in order.
     template <class F> void each(unsigned channel, uint32_t first, uint32_t count, F &&visit) const {
+        switch (in[channel].shape) {
+        case Shape::Dc: return run<Shape::Dc>(channel, first, count, visit);
+        case Shape::Sine: return run<Shape::Sine>(channel, first, count, visit);
+        case Shape::Square: return run<Shape::Square>(channel, first, count, visit);
+        case Shape::Triangle: return run<Shape::Triangle>(channel, first, count, visit);
+        case Shape::Ramp: return run<Shape::Ramp>(channel, first, count, visit);
+        case Shape::Uart: return run<Shape::Uart>(channel, first, count, visit);
+        }
+    }
+
+private:
+    template <Shape S, class F> void run(unsigned channel, uint32_t first, uint32_t count, F &visit) const {
         const Input &i = in[channel];
-        uint64_t phase = i.phase + i.step * first;
-        const uint32_t noiseSeed = seed + channel * 7919u;
-        for (uint32_t n = first; n < first + count; ++n, phase += i.step) {
-            const int32_t shaped = shapeAt(i.shape, uint32_t(phase >> 32), i.duty);
-            int64_t v = i.zero + ((i.gain * shaped) >> 15);
-            if (i.noise) v += (i.noise * (int32_t(noiseAt(noiseSeed, n) >> 16) - 32768)) >> 15;
+        const uint64_t step = i.step;
+        const int64_t gain = i.gain, zero = i.zero, noise = i.noise;
+        const uint32_t duty = i.duty, noiseSeed = seed + channel * 7919u, end = first + count;
+        uint64_t phase = i.phase + step * first;
+        for (uint32_t n = first; n != end; ++n, phase += step) {
+            int64_t v = zero + ((gain * shapeOf<S>(uint32_t(phase >> 32), duty)) >> 15);
+            if (noise) v += (noise * (int32_t(noiseAt(noiseSeed, n) >> 16) - 32768)) >> 15;
             v >>= 8;
             visit(uint8_t(v < 0 ? 0 : v > 255 ? 255 : v));
         }

@@ -58,6 +58,8 @@ private:
     std::string preamble(unsigned channel, const Span &s, int type, bool absolute) const;
     bool block(const std::string &head, const Span &s, int type, unsigned mask);
     bool send(const void *data, size_t size);
+    bool flush();
+    void handle(const char *line, Sink &sink);
 
     const Profile &profile_;
     Clock &clock_;
@@ -65,6 +67,8 @@ private:
     Sink *sink_ = nullptr;
     std::string *collect_ = nullptr;                // set while a grouped query gathers its fields
     bool alive_ = true;
+    uint8_t out_[1400];                             // replies leave in full packets
+    size_t pending_ = 0;
     std::deque<int> errors_;
 
     ScopeSettings settings_;

@@ -10,8 +10,9 @@ avulsa, ligada só ao USB: **não a ligue ao multímetro**.
 Projeto independente, sem vínculo com a ZOYI nem com o OpenOSC. O protocolo segue a documentação e o comportamento do
 OpenOSC; o código é próprio.
 
-> **Estado:** o núcleo passa nos testes no PC e os dois modelos compilam. Wi-Fi e Bluetooth ainda não foram testados em
-> uma placa.
+> **Estado:** o núcleo passa nos testes no PC e os dois modelos compilam. O 702S foi testado em um
+> ESP32-C3 por Wi-Fi (cerca de 14 quadros por segundo) e por Bluetooth (cerca de 9), este também com o `zoyi_gui` 0.1.31
+> no Windows. O 703S só foi compilado.
 
 ## Compilar e gravar
 
@@ -31,6 +32,12 @@ Testes do núcleo no PC, sem placa (precisa de um GCC no PATH):
 pio run -e native -t exec
 ```
 
+Teste da placa pela rede (só precisa do Python):
+
+```
+python test/link_test.py <endereço>
+```
+
 ## Conectar
 
 | | |
@@ -41,7 +48,15 @@ pio run -e native -t exec
 | TCP | `<endereço>:5025` |
 | Bluetooth LE | `OpenOSC-SIM-xxxx`, Nordic UART Service, com PIN |
 
-Há **uma sessão por vez**, somando os três meios: a segunda é recusada (HTTP 409 no WebSocket). Páginas da web são
+### Wi-Fi ou Bluetooth, um por vez
+
+O C3 tem um só rádio. Com o Bluetooth ligado, o Wi-Fi da placa testada perdeu a maior parte dos pacotes, por isso só um
+deles funciona. A partida é com Wi-Fi; para mudar:
+
+- na compilação: `#define SIM_RADIO Bluetooth` em `include/secrets.h`;
+- com a placa ligada: `SIM:RADIO BLE` ou `SIM:RADIO WIFI`. Ela reinicia e guarda a escolha até a próxima gravação.
+
+Há **uma sessão por vez**: a segunda é recusada (HTTP 409 no WebSocket). Páginas da web são
 recusadas (403). O nome `openosc.local` ainda não é anunciado.
 
 ## O que é simulado
@@ -69,6 +84,7 @@ a velocidade do aparelho. Não use o simulador para avaliar precisão nem desemp
 | Comando | Efeito |
 | --- | --- |
 | `SIM:INFO?` | Identifica o simulador |
+| `SIM:RADIO WIFI`, `SIM:RADIO BLE` | Troca o rádio e reinicia a placa |
 | `SIM:CHAN<n>:SHAP` | `GEN`, `SIN`, `SQU`, `TRI`, `RAMP`, `UART` ou `DC` |
 | `SIM:CHAN<n>:FREQ`, `AMPL`, `OFFS`, `DUTY`, `NOIS`, `BAUD` | Ajustam o sinal (amplitude e ruído em volts de pico) |
 | `SIM:DMM:VAL <v>`, `SIM:DMM:OVER ON` | Fixam a leitura ou forçam `OL` |

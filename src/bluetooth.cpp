@@ -93,7 +93,7 @@ void sessionTask(void *) {
         bool open = true;
         while (open && stillConnected(&link)) {
             const size_t n = xStreamBufferReceive(received, buffer, sizeof buffer, pdMS_TO_TICKS(100));
-            open = lines.feed(buffer, n, [&](const char *line) { return session::simulator().execute(line, sink); });
+            open = lines.feed(buffer, n, [&](const char *line) { return session::execute(line, sink); });
         }
         session::release();
     }
@@ -104,23 +104,27 @@ void advertise();
 
 int onGap(ble_gap_event *event, void *) {
     switch (event->type) {
-    case BLE_GAP_EVENT_CONNECT:
+    case BLE_GAP_EVENT_CONNECT: {
         if (event->connect.status) { advertise(); break; }
-        subscribed = false;
-        xStreamBufferReset(received);
+        // Packet length and PHY are left to the client: ble_gap_set_data_len() here hung the
+        // controller, and the host reset after 12 s.
+        // With a client that is already paired, encryption and its restored subscription can
+        // come before this event: neither is cleared nor asked for again.
         connection = event->connect.conn_handle;
-        ble_gap_set_prefered_le_phy(connection, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, 0);
-        ble_gap_set_data_len(connection, 251, 2120);
-        ble_gap_security_initiate(connection);
+        ble_gap_conn_desc desc;
+        if (!ble_gap_conn_find(connection, &desc) && !desc.sec_state.encrypted) ble_gap_security_initiate(connection);
         break;
+    }
     case BLE_GAP_EVENT_DISCONNECT:
         connection = kNone;
         subscribed = false;
+        xStreamBufferReset(received);
         advertise();
         break;
     case BLE_GAP_EVENT_ADV_COMPLETE: advertise(); break;
     case BLE_GAP_EVENT_SUBSCRIBE:
         if (event->subscribe.attr_handle != txHandle) break;
+        if (event->subscribe.cur_notify) connection = event->subscribe.conn_handle;
         subscribed = event->subscribe.cur_notify;
         xTaskNotifyGive(sessionHandle);
         break;
@@ -191,7 +195,7 @@ void start(const std::string &name, uint32_t pin) {
     ble_svc_gap_init();
     ble_svc_gatt_init();
     ESP_ERROR_CHECK(ble_gatts_count_cfg(services) || ble_gatts_add_svcs(services)
-                    || ble_svc_gap_device_name_set(name.c_str()) ? ESP_FAIL : ESP_OK);
+                    || ble_svc_gap_device_name_set(deviceName.c_str()) ? ESP_FAIL : ESP_OK);
     ble_store_config_init();
     nimble_port_freertos_init(hostTask);
 }

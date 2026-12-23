@@ -80,6 +80,7 @@ void Simulator::reset() {
 
 void Simulator::openSession() {
     alive_ = true;
+    pending_ = 0;
     errors_.clear();
     leased_ = false;
     waveChannel_ = preambles_ = 0;
@@ -93,7 +94,21 @@ void Simulator::openSession() {
 std::string Simulator::formatted(double v) { return formatNumber(v); }
 
 bool Simulator::send(const void *data, size_t size) {
-    if (alive_ && sink_ && !sink_->write(data, size)) alive_ = false;
+    const uint8_t *p = static_cast<const uint8_t *>(data);
+    while (size && alive_) {
+        const size_t part = std::min(size, sizeof out_ - pending_);
+        std::memcpy(out_ + pending_, p, part);
+        pending_ += part;
+        p += part;
+        size -= part;
+        if (pending_ == sizeof out_) flush();
+    }
+    return alive_;
+}
+
+bool Simulator::flush() {
+    if (pending_ && alive_ && !sink_->write(out_, pending_)) alive_ = false;
+    pending_ = 0;
     return alive_;
 }
 
@@ -126,12 +141,17 @@ bool Simulator::boolean(const Command &c, bool &v) {
 
 bool Simulator::execute(const char *line, Sink &sink) {
     sink_ = &sink;
+    handle(line, sink);
+    return flush();
+}
+
+void Simulator::handle(const char *line, Sink &sink) {
     std::string text(line);
     while (!text.empty() && std::isspace((unsigned char)text.back())) text.pop_back();
     size_t start = 0;
     while (start < text.size() && std::isspace((unsigned char)text[start])) ++start;
     text.erase(0, start);
-    if (text.empty()) return alive_;
+    if (text.empty()) return;
 
     size_t end = 0;
     while (end < text.size() && !std::isspace((unsigned char)text[end])) ++end;
@@ -142,17 +162,17 @@ bool Simulator::execute(const char *line, Sink &sink) {
     if (query) header.pop_back();
     const Command c{header.c_str(), argument.c_str(), query};
 
-    if (simulation(c)) return alive_; // never affected by the faults it sets
+    if (simulation(c)) return; // never affected by the faults it sets
     if (fault_.drop && !fault_.commands--) {
         fault_.drop = false;
         sink.drop();
-        return alive_ = false;
+        alive_ = false;
+        return;
     }
-    if (fault_.delayMs && query && !clock_.wait(fault_.delayMs)) return alive_ = false;
-    if (fault_.silent && query) { --fault_.silent; return alive_; }
+    if (fault_.delayMs && query && !clock_.wait(fault_.delayMs)) { alive_ = false; return; }
+    if (fault_.silent && query) { --fault_.silent; return; }
     update();
     dispatch(c);
-    return alive_;
 }
 
 void Simulator::dispatch(const Command &c) {

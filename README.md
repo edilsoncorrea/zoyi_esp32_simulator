@@ -1,120 +1,129 @@
 # zoyi_esp32_simulator
 
-*An ESP32-C3 that answers like a ZOYI ZT-702S or ZT-703S running OpenOSC, over Wi-Fi and Bluetooth LE, to develop
-client apps without the instrument.*
+**English** | [Português](README.pt-BR.md)
 
-Um ESP32-C3 que responde como um multímetro/osciloscópio ZOYI ZT-702S ou ZT-703S com o firmware
-[OpenOSC](https://github.com/bve/OpenOSC). Serve para desenvolver e testar aplicativos sem ter o aparelho. A placa fica
-avulsa, ligada só ao USB: **não a ligue ao multímetro**.
+An ESP32-C3 that answers like a ZOYI ZT-702S or ZT-703S scope meter running the
+[OpenOSC](https://github.com/bve/OpenOSC) firmware, for developing and testing apps without the instrument. The board stands
+alone, connected only to USB: **do not wire it to the multimeter**.
 
-Projeto independente, sem vínculo com a ZOYI nem com o OpenOSC. O protocolo segue a documentação e o comportamento do
-OpenOSC; o código é próprio.
+Independent project, not affiliated with ZOYI or OpenOSC. The protocol follows OpenOSC's documentation and behavior; the
+code is its own.
 
-> **Estado:** o núcleo passa nos testes no PC e os dois modelos compilam. O 702S foi testado em um
-> ESP32-C3 por Wi-Fi (cerca de 14 quadros por segundo) e por Bluetooth (cerca de 9), este também com o `zoyi_gui` 0.1.31
-> no Windows. O 703S só foi compilado.
+## Why it exists
 
-## Compilar e gravar
+To develop and test apps that talk to OpenOSC **without needing the meter, and without putting one at risk**. The phone or
+computer connects to the board over a real radio, so you can test what a PC-only simulator does not show: pairing with a
+PIN, Bluetooth speed, dropped connections and reconnection. The signals are known and repeatable, and faults (delay,
+silence, a truncated block, a dropped connection) are triggered by command. It was created for
+[zoyi_android_gui](https://github.com/edilsoncorrea/zoyi_android_gui), but it serves any SCPI client.
 
-Um ambiente do PlatformIO por aparelho:
+It is not an oscilloscope, it measures nothing, and it does not replace testing on the real instrument.
+
+> **Status:** the core passes its tests on a PC and both models compile. The 702S has been tested on an ESP32-C3 over Wi-Fi
+> (about 14 frames per second) and Bluetooth (about 9), the latter also with `zoyi_gui` 0.1.31 on Windows. The 703S has
+> only been compiled.
+
+## Building and flashing
+
+One PlatformIO environment per instrument:
 
 ```
 pio run -e c3_zt702s -t upload -t monitor
 pio run -e c3_zt703s -t upload -t monitor
 ```
 
-O console USB mostra o nome da rede, a senha, o endereço e o PIN do Bluetooth. A senha e o PIN são sorteados na primeira
-partida e ficam gravados na placa.
+The USB console shows the network name, the password, the address and the Bluetooth PIN. The password and the PIN are drawn
+at random on the first start and stored on the board.
 
-Testes do núcleo no PC, sem placa (precisa de um GCC no PATH):
+Core tests on a PC, without a board (needs a GCC on the PATH):
 
 ```
 pio run -e native -t exec
 ```
 
-Teste da placa pela rede (só precisa do Python):
+Board test over the network (needs only Python):
 
 ```
-python test/link_test.py <endereço>
+python test/link_test.py <address>
 ```
 
-## Conectar
+## Connecting
 
 | | |
 | --- | --- |
-| Rede própria | `OpenOSC-SIM-xxxx`, endereço `192.168.4.1` |
-| Rede da casa | Copie `include/secrets.example.h` para `include/secrets.h` (ignorado pelo Git) e preencha |
-| WebSocket | `ws://<endereço>:5026/scpi` |
-| TCP | `<endereço>:5025` |
-| Bluetooth LE | `OpenOSC-SIM-xxxx`, Nordic UART Service, com PIN |
+| Its own network | `OpenOSC-SIM-xxxx`, address `192.168.4.1` |
+| Home network | Copy `include/secrets.example.h` to `include/secrets.h` (ignored by Git) and fill it in |
+| WebSocket | `ws://<address>:5026/scpi` |
+| TCP | `<address>:5025` |
+| Bluetooth LE | `OpenOSC-SIM-xxxx`, Nordic UART Service, with a PIN |
 
-### Wi-Fi ou Bluetooth, um por vez
+### Wi-Fi or Bluetooth, one at a time
 
-O C3 tem um só rádio. Com o Bluetooth ligado, o Wi-Fi da placa testada perdeu a maior parte dos pacotes, por isso só um
-deles funciona. A partida é com Wi-Fi; para mudar:
+The C3 has a single radio. With Bluetooth on, Wi-Fi on the board tested lost most of its packets, so only one of them
+runs. It starts with Wi-Fi; to change that:
 
-- na compilação: `#define SIM_RADIO Bluetooth` em `include/secrets.h`;
-- com a placa ligada: `SIM:RADIO BLE` ou `SIM:RADIO WIFI`. Ela reinicia e guarda a escolha até a próxima gravação.
+- at build time: `#define SIM_RADIO Bluetooth` in `include/secrets.h`;
+- with the board running: `SIM:RADIO BLE` or `SIM:RADIO WIFI`. It restarts and keeps the choice until it is next flashed.
 
-### Gerador externo
+### External generator
 
-O gerador do ZT702S só faz onda quadrada, e o simulador respeita isso. Para testar outras formas, há um gerador externo
-simulado, ligado à entrada CH1. Cada toque no botão **BOOT** (GPIO9 para GND), com a placa funcionando, passa ao próximo
-sinal, sem derrubar a conexão:
+The ZT702S generator makes only a square wave, and the simulator respects that. To test other shapes there is a simulated
+external generator, connected to the CH1 input. Each press of the **BOOT** button (GPIO9 to GND), with the board running,
+moves on to the next signal without dropping the connection:
 
-quadrada do aparelho → senoide → triângulo → rampa → trapézio → quadrada do aparelho
+the meter's square → sine → triangle → ramp → trapezoid → the meter's square
 
-Com o gerador externo ligado (também por `SIM:GEN EXT`), o simulador informa `GEN=AWG`, e o `zoyi_gui` mostra forma,
-amplitude e offset em volts na tela do gerador. Ele só lê isso ao conectar: use *Disconnect* e *Connect* uma vez.
-`SIM:GEN INT` desliga. A placa lembra se o gerador externo estava ligado e recomeça pela senoide.
+With the external generator on (also with `SIM:GEN EXT`), the simulator reports `GEN=AWG`, and `zoyi_gui` shows shape,
+amplitude and offset in volts on its generator page. It reads this only when connecting: use *Disconnect* and *Connect*
+once. `SIM:GEN INT` turns it off. The board remembers whether the external generator was on and starts again from the sine.
 
-Há **uma sessão por vez**: a segunda é recusada (HTTP 409 no WebSocket). Páginas da web são
-recusadas (403). O nome `openosc.local` ainda não é anunciado.
+There is **one session at a time**: a second one is refused (HTTP 409 on the WebSocket). Web pages are refused (403). The
+name `openosc.local` is not announced yet.
 
-## O que é simulado
+## What is simulated
 
 | | ZT-702S | ZT-703S |
 | --- | --- | --- |
-| Entradas | 1 | 2 |
-| Gerador | Quadrada de 3 V | Várias formas, nível ajustável |
-| Registro | até 524.288 pontos | até 524.288 pontos, divididos entre as entradas |
+| Inputs | 1 | 2 |
+| Generator | 3 V square | Several shapes, adjustable level |
+| Record | up to 524,288 points | up to 524,288 points, shared between the inputs |
 
-- **Osciloscópio:** escalas, posição, acoplamento, trigger de borda, Auto/Normal/Single, Roll, Auto Setup, medidas e as
-  consultas `WAV:FRAM?`, `VIEW?`, `ENV?`, `PRE?`, `DATA?` e `MEAS?`. As ondas são calculadas durante o envio; a mesma
-  captura sempre devolve os mesmos pontos.
-- **Multímetro:** 13 funções, faixas, HOLD, REL, estatísticas e frequência.
-- **Gerador:** ligado à entrada 1. Desligado, a entrada recebe a referência de 1 kHz.
+- **Oscilloscope:** scales, position, coupling, edge trigger, Auto/Normal/Single, Roll, Auto Setup, measurements and the
+  `WAV:FRAM?`, `VIEW?`, `ENV?`, `PRE?`, `DATA?` and `MEAS?` queries. Waveforms are computed while being sent; the same
+  capture always returns the same points.
+- **Multimeter:** 13 functions, ranges, HOLD, REL, statistics and frequency.
+- **Generator:** connected to input 1. When it is off, the input gets the 1 kHz reference.
 
-**Ainda não:** FFT, Bode, decodificador do aparelho, calibração, menus e captura da tela. `SYST:CAP?` não os anuncia.
-Os outros tipos de trigger são aceitos, mas funcionam como borda.
+**Not yet:** FFT, Bode, the meter's own decoder, calibration, menus and screen capture. `SYST:CAP?` does not announce them.
+The other trigger types are accepted but behave as edge.
 
-**Aproximado:** taxa de amostragem, faixas do multímetro, código de saúde da leitura e
-a velocidade do aparelho. Não use o simulador para avaliar precisão nem desempenho.
+**Approximate:** sample rate, multimeter ranges, the reading's health code and the speed of the instrument. Do not use the
+simulator to judge accuracy or performance.
 
-## Comandos só do simulador
+## Simulator-only commands
 
-| Comando | Efeito |
+| Command | Effect |
 | --- | --- |
-| `SIM:INFO?` | Identifica o simulador |
-| `SIM:RADIO WIFI`, `SIM:RADIO BLE` | Troca o rádio e reinicia a placa |
-| `SIM:GEN EXT`, `SIM:GEN INT` | Liga ou desliga o gerador externo |
-| `SIM:CHAN<n>:SHAP` | `GEN`, `SIN`, `SQU`, `TRI`, `RAMP`, `HALF`, `POS`, `TRAP`, `UART`, `CRSF`, `SBUS`, `DSH` (DShot), `MAVL` (MAVLink) ou `DC` |
-| `SIM:CHAN<n>:FREQ`, `AMPL`, `OFFS`, `DUTY`, `NOIS`, `BAUD` | Ajustam o sinal (amplitude e ruído em volts de pico) |
-| `SIM:DMM:VAL <v>`, `SIM:DMM:OVER ON` | Fixam a leitura ou forçam `OL` |
-| `SIM:FAUL:DEL <ms>` | Atrasa cada resposta |
-| `SIM:FAUL:SIL <n>` | Deixa as próximas `n` consultas sem resposta |
-| `SIM:FAUL:TRUN <n>` | Corta pela metade os próximos `n` blocos |
-| `SIM:FAUL:DROP <n>` | Derruba a conexão depois de `n` comandos |
-| `SIM:FAUL:CLE` | Cancela as falhas |
+| `SIM:INFO?` | Identifies the simulator |
+| `SIM:RADIO WIFI`, `SIM:RADIO BLE` | Switches the radio and restarts the board |
+| `SIM:GEN EXT`, `SIM:GEN INT` | Turns the external generator on or off |
+| `SIM:CHAN<n>:SHAP` | `GEN`, `SIN`, `SQU`, `TRI`, `RAMP`, `HALF`, `POS`, `TRAP`, `UART`, `CRSF`, `SBUS`, `DSH` (DShot), `MAVL` (MAVLink) or `DC` |
+| `SIM:CHAN<n>:FREQ`, `AMPL`, `OFFS`, `DUTY`, `NOIS`, `BAUD` | Adjust the signal (amplitude and noise in peak volts) |
+| `SIM:DMM:VAL <v>`, `SIM:DMM:OVER ON` | Fix the reading or force `OL` |
+| `SIM:FAUL:DEL <ms>` | Delays every answer |
+| `SIM:FAUL:SIL <n>` | Leaves the next `n` queries unanswered |
+| `SIM:FAUL:TRUN <n>` | Cuts the next `n` blocks in half |
+| `SIM:FAUL:DROP <n>` | Drops the connection after `n` commands |
+| `SIM:FAUL:CLE` | Cancels the faults |
 
-O sinal `UART` transmite `ZOYI SIM\r\n` em 8N1, a 9600 bit/s se nada for mudado. `CRSF` (420 kbit/s) e `SBUS` (100 kbit/s, invertido)
-levam 16 canais, os quatro primeiros em 1000, 1500, 2000 e 1250 µs. `DSH` manda o acelerador 1046 a 300 kbit/s, e `MAVL` um
-HEARTBEAT a 57600 bit/s. `SIM:CHAN<n>:BAUD` muda a taxa de todos eles.
+The `UART` signal sends `ZOYI SIM\r\n` in 8N1, at 9600 bit/s unless changed. `CRSF` (420 kbit/s) and `SBUS` (100 kbit/s,
+inverted) carry 16 channels, the first four at 1000, 1500, 2000 and 1250 µs. `DSH` sends throttle 1046 at 300 kbit/s, and
+`MAVL` a HEARTBEAT at 57600 bit/s. `SIM:CHAN<n>:BAUD` changes the rate of all of them.
 
-## Organização
+## Layout
 
-- `lib/simcore`: a simulação, sem nada do ESP32. As diferenças entre os modelos ficam em `profile.hpp`.
-- `src`: Wi-Fi, Bluetooth e a sessão única.
-- `test/core_test.cpp`: um cliente que envia comandos e decodifica as respostas.
+- `lib/simcore`: the simulation, with nothing from the ESP32. The differences between the models are in `profile.hpp`.
+- `src`: Wi-Fi, Bluetooth and the single session.
+- `test/core_test.cpp`: a client that sends commands and decodes the answers.
 
-Licença MIT.
+MIT license.

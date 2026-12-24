@@ -21,7 +21,8 @@ Não é um osciloscópio, não mede nada e não substitui o teste no aparelho re
 
 > **Estado:** o núcleo passa nos testes no PC e os dois modelos compilam. O 702S foi testado em um
 > ESP32-C3 por Wi-Fi (cerca de 14 quadros por segundo) e por Bluetooth (cerca de 9), este também com o `zoyi_gui` 0.1.31
-> no Windows. O 703S só foi compilado.
+> no Windows. O 703S foi testado com o núcleo rodando no PC, por TCP, com o código do `zoyi_android_gui` e com o
+> `zoyi_gui`; na placa, só foi compilado.
 
 ## Compilar e gravar
 

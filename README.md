@@ -21,7 +21,8 @@ It is not an oscilloscope, it measures nothing, and it does not replace testing 
 
 > **Status:** the core passes its tests on a PC and both models compile. The 702S has been tested on an ESP32-C3 over Wi-Fi
 > (about 14 frames per second) and Bluetooth (about 9), the latter also with `zoyi_gui` 0.1.31 on Windows. The 703S has
-> only been compiled.
+> been tested with the core running on a PC, over TCP, with `zoyi_android_gui` code and with `zoyi_gui`; on a board it has only
+> been compiled.
 
 ## Building and flashing
 

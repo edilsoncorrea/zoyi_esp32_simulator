@@ -192,6 +192,11 @@ bool Simulator::common(const Command &c) {
         reply(std::string("OpenOSC,") + (scopeProfile_ ? "DS1052" : "XDM1041") + ",SIMULATOR," + version_);
     } else if (headerIs(c.header, "*CLS")) errors_.clear();
     else if (headerIs(c.header, "*RST")) reset();
+    else if (headerIs(c.header, "*ESE")) {
+        double v;
+        if (c.query) reply(std::to_string(eventMask_));
+        else if (numeric(c, v, 0, 255)) eventMask_ = unsigned(v + 0.5);
+    }
     else if (headerIs(c.header, "*OPC") || headerIs(c.header, "*WAI")) {
         const uint64_t now = clock_.ms();
         if (busyUntil_ > now && !clock_.wait(uint32_t(busyUntil_ - now))) { alive_ = false; return true; }

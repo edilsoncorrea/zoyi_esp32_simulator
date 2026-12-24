@@ -80,6 +80,7 @@ private:
     uint8_t out_[1400];                             // replies leave in full packets
     size_t pending_ = 0;
     std::deque<int> errors_;
+    unsigned eventMask_ = 0; // *ESE: only kept and answered, clients use it as an echo to find their place again
 
     ScopeSettings settings_;
     Signal signals_[2];

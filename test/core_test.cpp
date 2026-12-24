@@ -324,6 +324,10 @@ static void faults() {
     CHECK(!decode(c.ask("WAV:FRAM?")).good && decode(c.ask("WAV:FRAM?")).good);
     c.ask("SIM:FAUL:SIL 1");
     CHECK(c.ask("*IDN?").empty() && !c.ask("*IDN?").empty());
+    // After a lost answer a client sends a marker and waits for it to come back.
+    c.ask("SIM:FAUL:SIL 1"); c.ask("*IDN?");
+    CHECK(c.ask("*ESE 171").empty() && c.ask("*ESE?") == "171" && c.error() == 0);
+    c.ask("*ESE 256"); CHECK(c.error() == -222 && c.ask("*ESE?") == "171");
     c.ask("SIM:FAUL:DEL 700"); c.clock.waited = 0;
     c.ask("*IDN?"); CHECK(c.clock.waited == 700);
     c.ask("SIM:FAUL:CLE"); c.ask("SIM:FAUL:DROP 1");
